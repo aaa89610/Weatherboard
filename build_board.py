@@ -48,8 +48,13 @@ def get(url, binary=False, tries=3):
             r.raise_for_status()
             if binary:
                 return r.content
-            r.encoding = r.apparent_encoding or "utf-8"
-            return r.text
+            # 氣象署頁面都是 UTF-8；apparent_encoding 偶爾猜錯（例如把中和的頁面猜成別的編碼，
+            # 整頁變亂碼、逐時預報整地抓不到），所以先試 UTF-8，失敗才用猜的
+            try:
+                return r.content.decode("utf-8")
+            except UnicodeDecodeError:
+                r.encoding = r.apparent_encoding or "utf-8"
+                return r.text
         except Exception as e:                      # noqa: BLE001
             last = e
             time.sleep(2 + 3 * i)
@@ -192,12 +197,25 @@ def yr(lat, lon):
         tp = d.get("temperature") or {}
         if tp.get("min") is not None or tp.get("max") is not None:
             temps[k] = {"min": tp.get("min"), "max": tp.get("max")}
-    hours = []
+    hours, hourly = [], []
     for s in j.get("shortIntervals", []):
         v = (s.get("precipitation") or {}).get("value") or 0
+        k = (s["start"][5:10].replace("-", "/"), int(s["start"][11:13]))
+        hourly.append((*k, v))                     # 逐時（含 0），用來判斷涵蓋到幾點
         if v > 0:
-            hours.append((s["start"][5:10].replace("-", "/"), int(s["start"][11:13]), v))
-    return {"update": j.get("update", ""), "days": days, "temps": temps, "wet": hours}
+            hours.append((*k, v))
+    # 逐時涵蓋範圍之後，只有 6 小時一段的預報
+    short = j.get("shortIntervals") or []
+    short_end = dt.datetime.fromisoformat(short[-1]["end"]) if short else None
+    blocks = []
+    for s in j.get("longIntervals", []):
+        st, en = dt.datetime.fromisoformat(s["start"]), dt.datetime.fromisoformat(s["end"])
+        if short_end and (st < short_end or st >= short_end + dt.timedelta(days=2)):
+            continue                               # 只留逐時之後兩天內（夠涵蓋 3 天窗口）
+        v = (s.get("precipitation") or {}).get("value") or 0
+        blocks.append((st.strftime("%m/%d"), st.hour, int((en - st).total_seconds() // 3600), v))
+    return {"update": j.get("update", ""), "days": days, "temps": temps, "wet": hours,
+            "hourly": hourly, "blocks": blocks}
 
 def meteoblue(lat, lon):
     h = get(f"https://www.meteoblue.com/en/weather/week/{lat:.3f}N{lon:.3f}E")

@@ -168,3 +168,14 @@ if __name__ == '__main__':
         print(f"  {tag}{w.get('issued','')}  {w.get('title','')}")
         if w.get('text'):
             print(f"      {w['text'][:90]}")
+
+    # 三日內下雨時段（逐時）：和 local_update.py hours 寫進 report.json 的是同一份計算
+    v2 = load_v2()
+    if v2:
+        sys.path.insert(0, os.path.join(ROOT, 'analyze'))
+        import hours as H
+        rows, dates = H.rows_for(v2[-1][1])
+        print(f"\n── 三日內下雨時段（逐時，{dates[0]:%m/%d}–{dates[-1]:%m/%d}；"
+              "yr 日雨量 1 mm 以上或氣象署 30% 以上才列）──")
+        for r in rows:
+            print('  ' + ' ｜ '.join(r))

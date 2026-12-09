@@ -71,6 +71,8 @@ GitHub Actions  deploy.yml → GitHub Pages
 | 4 | `time_probe` 加入頁首與中文時間樣候選；特報改標 `areas_ours` / `areas_near` 兩份清單 |
 | 5 | 確認該頁不提供觀測時刻，改以 `fetched_at` ± `time_bound_min` 表達時間界限 |
 | 6 | 優先走開放資料 API（欄位有名稱、附 `ObsTime`），失敗自動退回爬網頁 |
+| 7 | 加抓 yr 逐日最低／最高溫（`forecasts.yr.temp_c`） |
+| 8 | 加抓 yr 逐時雨量（`yr.hourly`，約 60 小時）與之後的 6 小時預報（`yr.blocks`）；氣象署逐時改存完整約 3 天（前 24 筆每小時、之後每 3 小時，`span` 記每筆涵蓋小時數），供「三日內下雨時段」逐時表 |
 
 parser 2 起，**回報 0 的測站也會收進 `obs`**。
 

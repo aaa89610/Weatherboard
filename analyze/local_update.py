@@ -11,7 +11,9 @@ prepare  git pull → fetch_v2.py 抓取 → load.py --check
 digest   load.py 的跨時間摘要，附上前 3 輪判讀紀錄，寫進暫存目錄的 weatherboard_digest.txt
          （Windows：%USERPROFILE%/AppData/Local/Temp/；Linux：/tmp/）
          （UTF-8；全文約 50 KB，超過 Bash 工具的輸出上限，所以不直接印出）
-check    查核 report.json：兩張表逐格對照最新快照、星期、判讀條數、HTML 實體、render 結果
+hours    從最新快照算出「三日內下雨時段（逐時）」表，寫進 report.json 的 outlook_hours
+         （前四欄是程式算的，判讀端只補最後一欄「建議」；四欄完全相同的列會沿用上一版的建議）
+check    查核 report.json：三張表逐格對照最新快照、星期、判讀條數、HTML 實體、render 結果
          結束碼 0：通過；1：有錯誤（逐項列出）
 publish  render.py → 本機 commit report.json / report.html → push 到 GitHub（觸發 Pages 部署）
          結束碼 0：完成或沒有變更；2：render 或 commit 失敗；
@@ -88,6 +90,38 @@ LOC_COLS = [('台北市',), ('板橋區', '中和區'), ('土城區', '樹林區
 TEMP_COLS = ['台北市', '板橋區', '新竹市']          # 新北四區以板橋為代表；新竹與竹北合併一欄
 
 
+def _latest_snap():
+    import glob, json
+    snaps = sorted(glob.glob(os.path.join(ROOT, 'data', 'v2', '2*.json')))
+    return snaps[-1], json.load(open(snaps[-1], encoding='utf-8'))
+
+
+def hours():
+    """把逐時下雨時段表寫進 report.json。建議欄：前四欄和上一版一模一樣的列沿用，其餘留空讓判讀補。"""
+    import json
+    sys.path.insert(0, os.path.join(ROOT, 'analyze'))
+    import hours as H
+    path, snap = _latest_snap()
+    if not snap.get('forecasts', {}).get('yr', {}).get('hourly'):
+        print(f'{os.path.basename(path)} 沒有 yr 逐時資料（parser 8 以前的快照或 yr 抓取失敗）。'
+              '逐時表照樣產生，yr 欄會寫「未涵蓋」，報告要據實說明。')
+    rows, dates = H.rows_for(snap)
+    rp = os.path.join(ROOT, 'report.json')
+    rep = json.load(open(rp, encoding='utf-8'))
+    old = {tuple(r[:4]): r[4] for r in rep.get('outlook_hours', {}).get('rows', []) if len(r) >= 5}
+    out = [r + [old.get(tuple(r), '')] for r in rows]
+    rep['outlook_hours'] = {'heading': H.HEADING, 'cols': H.COLS, 'rows': out}
+    with open(rp, 'w', encoding='utf-8') as f:
+        json.dump(rep, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+    print(f"逐時表 {len(out)} 列（{dates[0]:%m/%d}–{dates[-1]:%m/%d}）已寫入 report.json 的 outlook_hours：")
+    for r in out:
+        print('  ' + ' ｜ '.join(r[:4]) + ' ｜ 建議：' + (r[4] or '（待補）'))
+    todo = sum(1 for r in out if not r[4])
+    print(f'建議欄待補 {todo} 列。前四欄不要改，改了 check 會報錯。' if todo else '建議欄都沿用上一版，請逐列確認仍然適用。')
+    return 0
+
+
 def _round(x):
     from decimal import Decimal, ROUND_HALF_UP
     return int(Decimal(str(x)).quantize(Decimal('1'), ROUND_HALF_UP))
@@ -96,7 +130,7 @@ def _round(x):
 def check():
     """查核 report.json 與最新快照是否一致。每次判讀後必跑，免得排程自己臨時寫檢查程式。
 
-    錯誤（結束碼 1）：source_stamp、兩張表逐格數值、星期、判讀條數、HTML 實體、render 結果。
+    錯誤（結束碼 1）：source_stamp、三張表逐格數值、星期、判讀條數、HTML 實體、render 結果。
     提醒（不算錯）：上一版報告的時刻仍出現在內文——若是刻意對照可以保留。
     """
     import datetime as dt, glob, json, re
@@ -143,6 +177,20 @@ def check():
         if exp != got:
             errs.append(f'氣溫表 {md}：應為 {exp}，寫成 {got}')
 
+    import hours as H
+    exp_rows, _ = H.rows_for(snap)
+    got_rows = rep.get('outlook_hours', {}).get('rows', [])
+    if not got_rows:
+        errs.append('沒有逐時下雨時段表（outlook_hours）：先跑 local_update.py hours')
+    else:
+        if len(got_rows) != len(exp_rows):
+            errs.append(f'逐時表 {len(got_rows)} 列，快照算出來是 {len(exp_rows)} 列：重跑 local_update.py hours')
+        for e_row, g_row in zip(exp_rows, got_rows):
+            if [strip(c) for c in g_row[:4]] != e_row:
+                errs.append(f'逐時表前四欄被改過或過期：應為 {e_row}，寫成 {g_row[:4]}（重跑 hours，不要手改）')
+            elif len(g_row) < 5 or not strip(g_row[4]):
+                errs.append(f'逐時表 {g_row[0]} {g_row[1]} 的「建議」欄是空的')
+
     # 氣象署逐時「有降雨描述」的地區逐地列出：判讀提到地區時常漏掉其中幾地（例如中和）
     for loc, hrs in (snap.get('forecasts', {}).get('cwa_pop', {}).get('by_loc') or {}).items():
         wet = [h for h in hrs if '雨' in (h.get('wx') or '') or (h.get('pop') or 0) >= 30]
@@ -178,15 +226,16 @@ def check():
     html = render.render(rep)
     preview = os.path.join(TMPDIR, 'weatherboard_preview.html')
     open(preview, 'w', encoding='utf-8').write(html)
-    if html.count('<table') != 2:
-        errs.append(f"render 後表格 {html.count('<table')} 張，應為 2 張")
+    if html.count('<table') != 3:
+        errs.append(f"render 後表格 {html.count('<table')} 張，應為 3 張（雨量、逐時時段、氣溫）")
     if '&lt;' in html:
         errs.append('render 後出現被跳脫的標記（只接受 <b> <br> <m>）')
 
     counts = {k: html.count(v) for k, v in
               (('表格', '<table'), ('特報', 'class="alert'), ('詳細說明', 'class="more"'), ('過舊橫幅', '資料非即時'))}
-    rows = (len(rep.get('outlook', {}).get('rows', [])), len(rep.get('outlook_extra', {}).get('rows', [])))
-    print(f"快照 {os.path.basename(snaps[-1])}｜判讀 {n} 條｜雨量表 {rows[0]} 列｜氣溫表 {rows[1]} 列"
+    rows = (len(rep.get('outlook', {}).get('rows', [])), len(rep.get('outlook_extra', {}).get('rows', [])),
+            len(got_rows))
+    print(f"快照 {os.path.basename(snaps[-1])}｜判讀 {n} 條｜雨量表 {rows[0]} 列｜逐時表 {rows[2]} 列｜氣溫表 {rows[1]} 列"
           f"｜render：" + '、'.join(f'{k} {v}' for k, v in counts.items()) + f"｜預覽 {preview}")
     for w in warns:
         print('提醒：', w)
@@ -224,19 +273,21 @@ if __name__ == '__main__':
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('prepare')
     sub.add_parser('digest')
+    sub.add_parser('hours')
     sub.add_parser('check')
     p = sub.add_parser('publish')
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument('-m', dest='message')
     g.add_argument('-F', dest='message_file')
     a = ap.parse_args()
-    rc = {'prepare': prepare, 'digest': digest, 'check': check,
+    rc = {'prepare': prepare, 'digest': digest, 'hours': hours, 'check': check,
           'publish': lambda: publish(a.message, a.message_file)}[a.cmd]()
     # 結束碼直接印在最後一行：排程不必在指令後面接 `; echo $?`——
     # 含 $? 的指令每次都會跳出只能「Allow once」的詢問，無人值守時就卡住
     meaning = {
         'prepare': {0: '有新快照，繼續判讀', 1: '沒有新資料，本次跳過', 2: 'pull 或抓取失敗，本次不更新'},
         'digest': {0: '完成'},
+        'hours': {0: '逐時表已寫入，補完建議欄再 check'},
         'check': {0: '查核通過', 1: '查核未通過，改完再跑一次'},
         'publish': {0: '完成', 2: 'render 或 commit 失敗', 3: 'push 失敗，commit 留在本機'},
     }[a.cmd]

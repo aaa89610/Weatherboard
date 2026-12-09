@@ -88,6 +88,7 @@ th{font-family:var(--mono);font-size:10.5px;letter-spacing:.13em;text-transform:
  color:var(--faint);font-weight:600;background:var(--panel-2)}
 tbody tr:last-child td{border-bottom:none}
 td.g{color:var(--dim);white-space:normal;min-width:210px}
+td.w{white-space:normal;min-width:190px}
 .note{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--violet);
  border-radius:11px;padding:16px 18px;color:var(--dim);font-size:13.5px}
 .note b{color:var(--ink)}
@@ -212,33 +213,27 @@ def render(r):
                 P.extend(paras)
             P.append('</div>')
 
-    if r.get('outlook'):
-        P.append(f'<h2>{e(r.get("out_heading","後續展望"))}</h2><div class="scroll"><table><thead><tr>')
-        for h in r['outlook']['cols']:
+    def table(heading, t, wrap=()):
+        P.append(f'<h2>{e(heading)}</h2><div class="scroll"><table><thead><tr>')
+        for h in t['cols']:
             P.append(f'<th>{e(h)}</th>')
         P.append('</tr></thead><tbody>')
-        for row in r['outlook']['rows']:
+        for row in t['rows']:
             cells = []
             for i, c in enumerate(row):
-                cls = ' class="g"' if i == len(row) - 1 else ''
+                cls = ' class="g"' if i == len(row) - 1 else (' class="w"' if i in wrap else '')
                 cells.append(f'<td{cls}>{_rich(c)}</td>')
             P.append('<tr>' + ''.join(cells) + '</tr>')
         P.append('</tbody></table></div>')
 
-    # 第二張表（目前用於溫度）。結構與 outlook 相同，多一個自己的標題。
-    x = r.get('outlook_extra')
-    if x:
-        P.append(f'<h2>{e(x.get("heading", "溫度"))}</h2><div class="scroll"><table><thead><tr>')
-        for h in x['cols']:
-            P.append(f'<th>{e(h)}</th>')
-        P.append('</tr></thead><tbody>')
-        for row in x['rows']:
-            cells = []
-            for i, c in enumerate(row):
-                cls = ' class="g"' if i == len(row) - 1 else ''
-                cells.append(f'<td{cls}>{_rich(c)}</td>')
-            P.append('<tr>' + ''.join(cells) + '</tr>')
-        P.append('</tbody></table></div>')
+    if r.get('outlook'):
+        table(r.get('out_heading', '後續展望'), r['outlook'])
+    # 三日內下雨時段（逐時）：前四欄由 local_update.py hours 從快照算出，判讀只寫「建議」欄
+    if r.get('outlook_hours'):
+        table(r['outlook_hours'].get('heading', '三日內下雨時段'), r['outlook_hours'], wrap=(2, 3))
+    # 氣溫表。結構與 outlook 相同，多一個自己的標題。
+    if r.get('outlook_extra'):
+        table(r['outlook_extra'].get('heading', '溫度'), r['outlook_extra'])
 
     if r.get('method'):
         P.append(f'<h2>{e(r.get("method_heading","資料來源與方法"))}</h2><div class="note">')
