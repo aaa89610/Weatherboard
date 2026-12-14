@@ -15,7 +15,9 @@ hours    從最新快照算出「三日內帶傘時段」，寫進 report.json �
          （判斷後的帶傘／帶折傘時段，整塊都是程式照判準算的，判讀端不寫）
 check    查核 report.json：三張表逐格對照最新快照、星期、判讀條數、HTML 實體、render 結果
          結束碼 0：通過；1：有錯誤（逐項列出）
-publish  render.py → 本機 commit report.json / report.html → push 到 GitHub（觸發 Pages 部署）
+publish  render.py → 存檔 archive/ → 本機 commit report.json / report.html / 存檔 → push 到 GitHub（觸發 Pages 部署）
+         存檔：每輪一個檔案 archive/YYYY-MM/YYYYMMDDTHHMM.json，記下兩家逐時預報、實測、天氣型態欄位與帶傘判斷，
+         之後用來驗證準確率、校正判準（data/ 不上 GitHub，雲端每輪的快照只有這份存檔會留下來）
          結束碼 0：完成或沒有變更；2：render 或 commit 失敗；
          3：push 失敗（commit 留在本機，下次一起推）
 
@@ -251,11 +253,59 @@ def check():
     return 0 if not errs else 1
 
 
+def archive():
+    """把這一輪的預報、實測、帶傘判斷存成 archive/YYYY-MM/YYYYMMDDTHHMM.json。回傳路徑；失敗回 None。
+
+    只存七地相關的部分、不縮排，一輪約數十 KB。檔案寫過就不再改（同一輪重跑 publish 會覆蓋成同樣內容）。
+    """
+    import json
+    path, snap = _latest_snap()
+    rep = json.load(open(os.path.join(ROOT, 'report.json'), encoding='utf-8'))
+    if rep.get('source_stamp') != snap.get('stamp'):
+        print(f"存檔略過：report.json 的 source_stamp {rep.get('source_stamp')} 和最新快照 {snap.get('stamp')} 不同")
+        return None
+    fc = snap.get('forecasts', {})
+    yr = fc.get('yr', {})
+    sp = snap.get('spatial', {})
+    obs = snap.get('obs', {})
+    rec = {
+        'stamp': snap['stamp'], 'obs_time': obs.get('time'),
+        'source': snap.get('meta', {}).get('source'), 'parser': snap.get('meta', {}).get('parser'),
+        # 實測：七地代表站／環域最大／有雨站數，加上全部測站的 now、p1h、p10
+        'obs': {loc: [e.get('rep'), e.get('env_max'), e.get('wet')] for loc, e in sp.get('envelope', {}).items()},
+        'stations': {k: [v.get('now'), v.get('p1h'), v.get('p10')] for k, v in (obs.get('stations') or {}).items()},
+        'terrain': {k: sp.get('terrain', {}).get(k) for k in ('separation', 'orographic_ratio')},
+        'track': sp.get('track', {}).get('confidence'),
+        'warnings': [[w.get('title'), w.get('issued'), w.get('areas_ours')] for w in snap.get('warnings', [])],
+        # 挪威氣象局：逐日、逐時雨量、6 小時格、逐時天氣（氣溫、濕度、露點、風向、風速、氣壓、雲量）
+        'yr': {k: yr.get(k) for k in ('issued', 'by_loc', 'hourly', 'blocks', 'hourly_wx', 'temp_c')},
+        # 氣象署鄉鎮預報：每筆 date、hour、span、pop、wx、temp_c（parser 9 起多 rh、wind_ms、wind_dir）
+        'cwa': {k: fc.get('cwa_pop', {}).get(k) for k in ('issued', 'by_loc')},
+        # 這一輪的帶傘判斷（每地每天的色帶格子）
+        'judged': [{'date': d['date'], 'dry': d['dry'],
+                    'rows': [[r['locs'], r['level'], r['cells']] for r in d['rows']]}
+                   for d in rep.get('outlook_hours', {}).get('days', [])],
+    }
+    t = snap['stamp']
+    rel = os.path.join('archive', t[:7], t[:16].replace('-', '').replace(':', '') + '.json')
+    full = os.path.join(ROOT, rel)
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    with open(full, 'w', encoding='utf-8') as f:
+        json.dump(rec, f, ensure_ascii=False, separators=(',', ':'))
+    print(f'存檔 {rel}（{os.path.getsize(full) // 1024} KB）')
+    return rel
+
+
 def publish(message, message_file):
     if run([PY, os.path.join('analyze', 'render.py'), 'report.json', 'report.html']):
         print('render.py 失敗，不 commit。')
         return 2
-    git('add', '--', *SITE)
+    try:
+        saved = archive()
+    except Exception as e:                                   # noqa: BLE001
+        saved = None
+        print(f'存檔失敗（{type(e).__name__}: {e}），報告照常發布')
+    git('add', '--', *SITE, *([saved] if saved else []))
     if git('diff', '--cached', '--quiet') == 0:
         print('report 沒有變更，不 commit。')
     else:

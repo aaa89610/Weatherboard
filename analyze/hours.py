@@ -17,6 +17,10 @@
   氣象署降雨機率 30% 以上 → 帶傘
   挪威氣象局那天合計 1 mm 以上、且這小時有雨（0.1 mm 以上）→ 帶傘；那天合計不到 1 mm → 不看挪威氣象局
   任一邊符合就帶傘；時段照每小時的結果直接連起來，不另外併段。
+  例外（只用在今天剩下的小時）：氣象署這小時 20% 以下 → 不帶，不管挪威氣象局。
+    依據：11/03–12/14 回測 565 個時段，用當輪最新預報看接下來幾小時，
+    「挪威 1 mm 以上、氣象署 20% 以下」44 次都沒下；但前一晚的預報看隔天，同樣情況 3 次下了 2 次，
+    所以明天、後天不套用。
 那天有任何一小時要帶才列出來；其餘地點寫成一句「不用帶傘」。
 單日 30 mm 以上，或和前後一天合計 30 mm 以上且這天承載較多 → 標「挪行程」。
 """
@@ -29,7 +33,8 @@ WD = '一二三四五六日'
 REL = ['今天', '明天', '後天', '大後天']
 
 HEADING = '三日內帶傘時段'
-INTRO = '挪威氣象局與氣象署的預報判斷後，各地幾點到幾點要帶傘：氣象署降雨機率 30% 以上，或挪威氣象局全天 1 mm 以上的下雨時段。'
+INTRO = ('挪威氣象局與氣象署的預報判斷後，各地幾點到幾點要帶傘：氣象署降雨機率 30% 以上，'
+         '或挪威氣象局全天 1 mm 以上的下雨時段；今天剩下的時段以氣象署最新預報為準，20% 以下不帶。')
 
 
 def _md(d):
@@ -124,8 +129,9 @@ def span(a, b):
 
 # ───────────────────────── 每地每天 ─────────────────────────
 
-def hour_levels(hourly, blocks, day_mm, rows, md, from_hour):
-    """這天 24 小時的判斷：1 帶傘、0 不用帶、None 已過或沒有預報。"""
+def hour_levels(hourly, blocks, day_mm, rows, md, from_hour, today=False):
+    """這天 24 小時的判斷：1 帶傘、0 不用帶、None 已過或沒有預報。
+    today=True：氣象署有這小時的預報、而且 20% 以下 → 不帶（不看挪威氣象局）。"""
     yr = {}
     for d, h, v in hourly:
         if d == md:
@@ -148,7 +154,11 @@ def hour_levels(hourly, blocks, day_mm, rows, md, from_hour):
     for h in range(24):
         if h < from_hour or (h not in yr and h not in pop):
             lv.append(None)
-        elif pop.get(h, 0) >= 30 or (wet_day and yr.get(h, 0) >= 0.1):
+        elif pop.get(h, 0) >= 30:
+            lv.append(1)
+        elif today and h in pop:
+            lv.append(0)
+        elif wet_day and yr.get(h, 0) >= 0.1:
             lv.append(1)
         else:
             lv.append(0)
@@ -202,7 +212,7 @@ def days_for(snap):
             dl = daily.get(loc) or {}
             yv = dl.get(md)
             lv = hour_levels(hourly.get(loc, []), blocks.get(loc, []), yv, cwa.get(loc, []), md,
-                             t0.hour if i == 0 else 0)
+                             t0.hour if i == 0 else 0, today=(i == 0))
             segs = segments(lv)
             if not segs:
                 dry.append(SHORT[loc])

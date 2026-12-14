@@ -69,16 +69,24 @@ def strip_html(s):
 # ---------------------------------------------------------------- 氣象署
 
 def cwa_hourly(tid):
-    """[(MM/DD, HH, 天氣, PoP|None, 溫度C|None)] — 逐 1/3 小時，未來 3 天
+    """[(MM/DD, HH, 天氣, PoP|None, 溫度C|None, 相對濕度%|None, 風速 m/s|None, 風向|None)]
+    — 逐 1/3 小時，未來 3 天。
 
     溫度欄位是「攝氏 華氏」兩個數字（例：28 82），取前者。
+    相對濕度、風速、風向用來分辨天氣型態（東北季風、西南氣流、午後對流），頁面沒有就是 None。
+    「蒲福風級 風速(m/s) 2 3」是風級 2、風速 3 m/s。
     """
     t = strip_html(get(f"{CWA}/V8/C/W/Town/MOD/3hr/{tid}_3hr_m.html"))
     out = []
-    for m in re.finditer(r"(\d\d/\d\d)\(.\) (\d\d):\d\d (\S+) 看更多 溫度 (\d+)\s*\d* 降雨機率 (\d+|-)", t):
+    pat = (r"(\d\d/\d\d)\(.\) (\d\d):\d\d (\S+) 看更多 溫度 (\d+)\s*\d* 降雨機率 (\d+|-)%?"
+           r"(?: 體感溫度 -?\d+\s*-?\d* 相對溼度 (\d+)% 蒲福風級 風速\(m/s\) \d+ (\d+)(?: 舒適度 \S+)? 風向 (\S+))?")
+    for m in re.finditer(pat, t):
         out.append((m.group(1), int(m.group(2)), m.group(3),
                     None if m.group(5) == "-" else int(m.group(5)),
-                    int(m.group(4))))
+                    int(m.group(4)),
+                    int(m.group(6)) if m.group(6) else None,
+                    int(m.group(7)) if m.group(7) else None,
+                    m.group(8)))
     return out
 
 def cwa_week(tid):
@@ -197,11 +205,16 @@ def yr(lat, lon):
         tp = d.get("temperature") or {}
         if tp.get("min") is not None or tp.get("max") is not None:
             temps[k] = {"min": tp.get("min"), "max": tp.get("max")}
-    hours, hourly = [], []
+    hours, hourly, wx = [], [], []
+    val = lambda s, k: (s.get(k) or {}).get("value")
     for s in j.get("shortIntervals", []):
         v = (s.get("precipitation") or {}).get("value") or 0
         k = (s["start"][5:10].replace("-", "/"), int(s["start"][11:13]))
         hourly.append((*k, v))                     # 逐時（含 0），用來判斷涵蓋到幾點
+        w = s.get("wind") or {}
+        # 分辨天氣型態用：氣溫、濕度、露點、風向（度）、風速 m/s、氣壓、雲量 %
+        wx.append((*k, val(s, "temperature"), val(s, "humidity"), val(s, "dewPoint"),
+                   w.get("direction"), w.get("speed"), val(s, "pressure"), val(s, "cloudCover")))
         if v > 0:
             hours.append((*k, v))
     # 逐時涵蓋範圍之後，只有 6 小時一段的預報
@@ -215,7 +228,7 @@ def yr(lat, lon):
         v = (s.get("precipitation") or {}).get("value") or 0
         blocks.append((st.strftime("%m/%d"), st.hour, int((en - st).total_seconds() // 3600), v))
     return {"update": j.get("update", ""), "days": days, "temps": temps, "wet": hours,
-            "hourly": hourly, "blocks": blocks}
+            "hourly": hourly, "blocks": blocks, "wx": wx}
 
 def meteoblue(lat, lon):
     h = get(f"https://www.meteoblue.com/en/weather/week/{lat:.3f}N{lon:.3f}E")

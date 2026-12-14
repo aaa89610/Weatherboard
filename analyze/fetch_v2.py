@@ -137,7 +137,7 @@ def fetch_stations():
 
 def fetch_forecasts():
     """yr.no 逐日 mm、逐時 mm + 氣象署鄉鎮 PoP（約 3 天）。任一地失敗就不放該地。"""
-    yr_by_loc, yr_temp, yr_hourly, yr_blocks, pop_by_loc = {}, {}, {}, {}, {}
+    yr_by_loc, yr_temp, yr_hourly, yr_blocks, yr_wx, pop_by_loc = {}, {}, {}, {}, {}, {}
     for loc, (lat, lon, _rep) in sp.LOC.items():
         try:
             y = bb.yr(lat, lon)
@@ -150,6 +150,8 @@ def fetch_forecasts():
                 yr_hourly[loc] = [list(x) for x in y['hourly']]
             if y.get('blocks'):
                 yr_blocks[loc] = [list(x) for x in y['blocks']]
+            if y.get('wx'):
+                yr_wx[loc] = [list(x) for x in y['wx']]
         except Exception as e:
             bb.note_fail(f'yr.no（{loc}）', e)
         tid = TID.get(loc, (None,))[0]
@@ -163,8 +165,9 @@ def fetch_forecasts():
                          for i in range(len(rows))]
                 if spans and spans[-1] is None:
                     spans[-1] = spans[-2] if len(spans) > 1 else 1
-                pop_by_loc[loc] = [{'date': d, 'hour': h, 'span': s, 'wx': w, 'pop': p, 'temp_c': c}
-                                   for (d, h, w, p, c), s in zip(rows, spans)]
+                pop_by_loc[loc] = [{'date': r[0], 'hour': r[1], 'span': s, 'wx': r[2], 'pop': r[3], 'temp_c': r[4],
+                                    'rh': r[5], 'wind_ms': r[6], 'wind_dir': r[7]}
+                                   for r, s in zip(rows, spans)]
         except Exception as e:
             bb.note_fail(f'鄉鎮逐時（{loc}）', e)
 
@@ -178,9 +181,12 @@ def fetch_forecasts():
             out['yr']['hourly'] = yr_hourly        # {地點: [[MM/DD, 時, mm], ...]}，約 60 小時
         if yr_blocks:
             out['yr']['blocks'] = yr_blocks        # {地點: [[MM/DD, 時, 小時數, mm], ...]}，逐時之後
+        if yr_wx:
+            # {地點: [[MM/DD, 時, 氣溫, 濕度%, 露點, 風向度, 風速 m/s, 氣壓, 雲量%], ...]}，分辨天氣型態用
+            out['yr']['hourly_wx'] = yr_wx
     if pop_by_loc:
         out['cwa_pop'] = {'issued': dt.datetime.now(TZ).isoformat(timespec='minutes'),
-                          'unit': '%', 'note': '鄉鎮降雨機率與氣溫（前 24 筆每小時、之後每 3 小時，約 3 天；span = 該筆涵蓋小時數）',
+                          'unit': '%', 'note': '鄉鎮降雨機率、氣溫、相對濕度、風速、風向（前 24 筆每小時、之後每 3 小時，約 3 天；span = 該筆涵蓋小時數）',
                           'by_loc': pop_by_loc}
     return out
 
@@ -271,7 +277,7 @@ def main():
         'meta': dict({k: meta.get(k) for k in ('station_match', 'matched_6', 'matched_5',
                                                'missing', 'time_pattern', 'time_probe',
                                                'source', 'api_error', 'shapes')},
-                     parser=8, warn_probe=warn_probe),
+                     parser=9, warn_probe=warn_probe),
         'errors': bb.errors,
     }
 
