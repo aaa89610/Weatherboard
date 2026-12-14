@@ -101,6 +101,81 @@ a{color:var(--cyan);text-decoration:none;border-bottom:1px solid rgba(53,224,216
 a:hover{border-bottom-color:var(--cyan)}
 .m{font-family:var(--mono)}
 @media(max-width:560px){.grid{grid-template-columns:1fr}}
+/* 長的判讀摘要不再擠在標題旁的小標籤裡（會撐破版面），改成標題下的一段 */
+.verdict.vblock{display:block;white-space:normal;text-transform:none;letter-spacing:.02em;font-weight:500;
+ font-size:12.5px;line-height:1.65;padding:7px 10px;margin:0 0 10px;overflow-wrap:anywhere}
+.wrap{overflow-wrap:anywhere}
+/* 窄螢幕：表格每一列改成一張小卡，不必左右滑 */
+@media(max-width:640px){
+ .scroll{overflow:visible;border:none;background:none;border-radius:0}
+ .scroll table,.scroll tbody,.scroll td{display:block;width:100%}
+ .scroll thead{display:none}
+ .scroll tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;background:var(--panel);
+  border:1px solid var(--line);border-radius:11px;padding:11px 14px;margin-bottom:9px}
+ .scroll td{border:none;padding:0;white-space:normal;min-width:0}
+ .scroll td::before{content:attr(data-label);display:block;font-family:var(--mono);font-size:10.5px;
+  letter-spacing:.06em;color:var(--faint)}
+ .scroll td:first-child{grid-column:1/-1;font-weight:650;font-size:15px}
+ .scroll td:first-child::before{display:none}
+ .scroll td.g{grid-column:1/-1;min-width:0;padding-top:6px;border-top:1px dashed var(--line)}
+}
+/* 三日內下雨時段 */
+.hx{--y1:#0f4a96;--y2:#2370cd;--y3:#519ced;--y4:#b6d5f8;--c1:#8a3d12;--c2:#c75a1e;--c3:#ee8a4a;--c4:#f8bf98;
+ --zero:#1b2434;--past:#121926}
+.hx-intro{margin-bottom:16px}
+.hx-intro p{margin:0 0 8px}
+.hx-intro p:last-child{margin:0}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:12px;color:var(--dim)}
+.legend .lg{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.legend .lg b{color:var(--ink);font-weight:600;margin-right:2px}
+.sw{display:inline-block;width:14px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:3px}
+.hday{margin-bottom:22px}
+.hday-h{font-size:16px;margin:0 0 10px;font-weight:650;display:flex;align-items:baseline;gap:8px}
+.hday-h span{font-family:var(--mono);font-size:11.5px;color:var(--cyan);letter-spacing:.08em}
+.hrow{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:13px 15px;margin-bottom:9px}
+.hrow-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.hloc{font-size:16px;font-weight:650}
+.lv{font-size:12.5px;font-weight:700;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.lv-umb{background:rgba(53,224,216,.14);color:var(--cyan)}
+.lv-fold{background:rgba(255,182,54,.15);color:var(--amber)}
+.lv-move{background:rgba(255,90,110,.16);color:var(--red)}
+.advice{margin:8px 0 10px;font-size:14.5px;color:var(--ink);line-height:1.7}
+.strip{display:grid;grid-template-columns:62px 1fr;gap:4px 8px;align-items:center}
+.strip .sl{font-size:11px;color:var(--faint);white-space:nowrap}
+.cells{display:grid;grid-template-columns:repeat(24,1fr);gap:1px;height:15px}
+.cells i{display:block;border-radius:2px;background:var(--zero);cursor:pointer;min-width:0}
+.cells i.past{background:repeating-linear-gradient(135deg,var(--past) 0 3px,transparent 3px 6px);cursor:default}
+.cells i.blk{background-image:repeating-linear-gradient(135deg,rgba(8,11,18,.45) 0 2px,transparent 2px 5px)}
+.cells i.y1{background-color:var(--y1)}.cells i.y2{background-color:var(--y2)}
+.cells i.y3{background-color:var(--y3)}.cells i.y4{background-color:var(--y4)}
+.cells i.c1{background-color:var(--c1)}.cells i.c2{background-color:var(--c2)}
+.cells i.c3{background-color:var(--c3)}.cells i.c4{background-color:var(--c4)}
+.cells i:hover,.cells i.on{outline:2px solid var(--ink);outline-offset:0}
+.ticks{display:grid;grid-template-columns:repeat(4,1fr);font-family:var(--mono);font-size:10px;color:var(--faint);
+ position:relative;height:13px}
+.ticks i{font-style:normal}
+.ticks i:last-child{position:absolute;right:0}
+.tip{grid-column:2;font-size:12px;color:var(--dim);min-height:18px;font-family:var(--mono)}
+.hdesc{margin:8px 0 0;padding-top:9px;border-top:1px solid var(--line);display:grid;
+ grid-template-columns:auto 1fr;gap:5px 12px;font-size:13.5px}
+.hdesc dt{color:var(--faint);font-size:12px;white-space:nowrap;padding-top:1px}
+.hdesc dd{margin:0;color:var(--dim)}
+.dry{font-size:13.5px;color:var(--dim);margin:2px 0 0;padding:9px 13px;border:1px dashed var(--line);border-radius:9px}
+@media(max-width:560px){.hdesc{grid-template-columns:1fr;gap:2px}.hdesc dd{margin-bottom:6px}
+ .strip{grid-template-columns:48px 1fr}}
+"""
+
+# 逐時色帶的點選說明（手機沒有滑鼠移上去，改成點一下顯示該小時數字）
+JS = """
+document.querySelectorAll('.strip').forEach(function(st){
+  var tip = st.querySelector('.tip'), dflt = tip.textContent;
+  function show(e){ var c = e.target.closest('i[data-t]'); if(!c) return;
+    st.querySelectorAll('i.on').forEach(function(x){x.classList.remove('on')});
+    c.classList.add('on'); tip.textContent = c.dataset.t; }
+  st.addEventListener('mouseover', show); st.addEventListener('click', show);
+  st.addEventListener('mouseleave', function(){
+    st.querySelectorAll('i.on').forEach(function(x){x.classList.remove('on')}); tip.textContent = dflt; });
+});
 """
 
 def e(s):
@@ -140,6 +215,95 @@ def _staleness(r):
                     '更新在本機排程執行（每日 07、11、16、21 時），電腦關機或未開啟 Claude 時會延後，'
                     '因此兩次快照之間可能相隔數小時。<b>判讀內容描述的是該快照時刻的狀態</b>，'
                     '期間天氣可能已經改變。'}
+
+
+YR_BINS = [(7.6, 'y4'), (2.5, 'y3'), (0.5, 'y2'), (0.1, 'y1')]
+CWA_BINS = [(90, 'c4'), (70, 'c3'), (50, 'c2'), (30, 'c1')]
+LV_CLS = {'帶傘': 'lv-umb', '帶折傘': 'lv-fold', '挪行程': 'lv-move'}
+
+
+def _bin(v, bins):
+    for t, c in bins:
+        if v >= t:
+            return c
+    return ''
+
+
+def _hours_mod():
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import hours
+    return hours
+
+
+def _cells(cells, kind, from_hour):
+    """24 格色帶。kind = 'yr'（格子 [起, 小時數, mm, 是否 6 小時總量]）或 'cwa'（[起, 小時數, %, 天氣]）。"""
+    H = _hours_mod()
+    out, cover = [], set()
+    if from_hour:
+        out.append((0, f'<i class="past" style="grid-column:1/span {from_hour}" title="已過"></i>'))
+        cover.update(range(from_hour))
+    for c in cells:
+        h, n = c[0], c[1]
+        if kind == 'yr':
+            v, blk = c[2], c[3]
+            cls = _bin(v / n if blk else v, YR_BINS)
+            if blk:
+                t = f'{H.span(h, h + n)} 共 {v:.1f} mm（只有 6 小時總量）'
+                cls = (cls + ' blk').strip()
+            else:
+                t = f'{H.span(h, h + 1)}　{v:.1f} mm' + (f'（{H.intensity(v)}）' if v >= 0.1 else '')
+        else:
+            v, wx = c[2], c[3]
+            cls = _bin(v, CWA_BINS)
+            t = f'{H.span(h, h + n)}　降雨機率 {v}%' + (f'（{wx}）' if wx else '')
+        cover.update(range(h, h + n))
+        out.append((h, f'<i class="{cls}" style="grid-column:{h + 1}/span {n}" data-t="{html.escape(t)}"></i>'))
+    for h in range(24):
+        if h not in cover:
+            out.append((h, f'<i class="past" style="grid-column:{h + 1}/span 1" data-t="{html.escape(H.span(h, h + 1))}　沒有預報"></i>'))
+    return ''.join(x for _, x in sorted(out))
+
+
+def hours_v2(P, oh):
+    """三日內下雨時段（第二版）：每天每地一張卡，白話時段 + 24 小時色帶。"""
+    P.append(f'<h2>{e(oh.get("heading", "三日內下雨時段"))}</h2><div class="hx">')
+    if oh.get('intro'):
+        P.append('<div class="note hx-intro">' + ''.join(f'<p>{_rich(x)}</p>' for x in oh['intro']))
+        P.append('<div class="legend"><span class="lg"><b>挪威氣象局 每小時雨量</b>'
+                 '<span><i class="sw" style="background:var(--zero)"></i>0</span>'
+                 '<span><i class="sw" style="background:var(--y1)"></i>零星 0.1–0.4</span>'
+                 '<span><i class="sw" style="background:var(--y2)"></i>小雨 0.5–2.4</span>'
+                 '<span><i class="sw" style="background:var(--y3)"></i>中雨 2.5–7.5</span>'
+                 '<span><i class="sw" style="background:var(--y4)"></i>大雨 7.6 以上 mm</span></span>'
+                 '<span class="lg"><b>氣象署 降雨機率</b>'
+                 '<span><i class="sw" style="background:var(--zero)"></i>30% 以下</span>'
+                 '<span><i class="sw" style="background:var(--c1)"></i>30–40</span>'
+                 '<span><i class="sw" style="background:var(--c2)"></i>50–60</span>'
+                 '<span><i class="sw" style="background:var(--c3)"></i>70–80</span>'
+                 '<span><i class="sw" style="background:var(--c4)"></i>90% 以上</span></span>'
+                 '<span class="lg"><span><i class="sw" style="background:repeating-linear-gradient(135deg,#2a3448 0 3px,transparent 3px 6px)"></i>已過或沒有預報</span></span>'
+                 '</div></div>')
+    for d in oh['days']:
+        P.append(f'<section class="hday"><h3 class="hday-h">{e(d["label"])}<span>{e(d.get("rel", ""))}</span></h3>')
+        for r in d['rows']:
+            P.append('<div class="hrow"><div class="hrow-top">'
+                     f'<span class="hloc">{e(r["locs"])}</span>'
+                     f'<span class="lv {LV_CLS.get(r["level"], "")}">{e(r["level"])}</span></div>')
+            if r.get('advice'):
+                P.append(f'<p class="advice">{_rich(r["advice"])}</p>')
+            P.append('<div class="strip">'
+                     f'<span class="sl">挪威氣象局</span><div class="cells">{_cells(r["yr_cells"], "yr", d["from_hour"])}</div>'
+                     f'<span class="sl">氣象署</span><div class="cells">{_cells(r["cwa_cells"], "cwa", d["from_hour"])}</div>'
+                     '<span></span><div class="ticks"><i>0</i><i>6</i><i>12</i><i>18</i><i>24 時</i></div>'
+                     '<span></span><div class="tip"></div></div>')
+            P.append(f'<dl class="hdesc"><dt>挪威氣象局</dt><dd>{e(r["yr"])}</dd>'
+                     f'<dt>氣象署</dt><dd>{e(r["cwa"])}</dd></dl></div>')
+        if d.get('dry'):
+            who = '、'.join(d['dry'])
+            msg = '七地都不用帶傘' if len(d['dry']) == 7 else f'{who}不用帶傘'
+            P.append(f'<p class="dry">{e(msg)}：挪威氣象局全天雨量不到 1 mm，氣象署降雨機率都在 30% 以下。</p>')
+        P.append('</section>')
+    P.append('</div>')
 
 
 def render(r):
@@ -200,8 +364,13 @@ def render(r):
     if r.get('findings'):
         P.append(f'<h2>{e(r.get("find_heading","判讀"))}</h2>')
         for f in r['findings']:
-            P.append(f'<div class="conflict"><h3>{e(f["title"])} '
-                     f'<span class="verdict {e(f.get("cls","v-scale"))}">{e(f["verdict"])}</span></h3>')
+            v, vc = f.get('verdict', ''), e(f.get('cls', 'v-scale'))
+            if len(str(v)) <= 16:
+                P.append(f'<div class="conflict"><h3>{e(f["title"])} '
+                         f'<span class="verdict {vc}">{e(v)}</span></h3>')
+            else:
+                P.append(f'<div class="conflict"><h3>{e(f["title"])}</h3>'
+                         f'<div class="verdict vblock {vc}">{e(v)}</div>')
             # 結論（call）是卡片主文；推論過程（paras）收進可展開的「詳細說明」
             paras = [f'<p>{_rich(p)}</p>' for p in f.get('paras', [])]
             if f.get('call'):
@@ -222,15 +391,19 @@ def render(r):
             cells = []
             for i, c in enumerate(row):
                 cls = ' class="g"' if i == len(row) - 1 else (' class="w"' if i in wrap else '')
-                cells.append(f'<td{cls}>{_rich(c)}</td>')
+                lab = f' data-label="{html.escape(str(t["cols"][i]))}"' if i < len(t['cols']) else ''
+                cells.append(f'<td{cls}{lab}>{_rich(c)}</td>')
             P.append('<tr>' + ''.join(cells) + '</tr>')
         P.append('</tbody></table></div>')
 
     if r.get('outlook'):
         table(r.get('out_heading', '後續展望'), r['outlook'])
     # 三日內下雨時段（逐時）：前四欄由 local_update.py hours 從快照算出，判讀只寫「建議」欄
-    if r.get('outlook_hours'):
-        table(r['outlook_hours'].get('heading', '三日內下雨時段'), r['outlook_hours'], wrap=(2, 3))
+    oh = r.get('outlook_hours')
+    if oh and oh.get('days'):
+        hours_v2(P, oh)
+    elif oh:
+        table(oh.get('heading', '三日內下雨時段'), oh, wrap=(2, 3))
     # 氣溫表。結構與 outlook 相同，多一個自己的標題。
     if r.get('outlook_extra'):
         table(r['outlook_extra'].get('heading', '溫度'), r['outlook_extra'])
@@ -242,7 +415,10 @@ def render(r):
             P.append(f'<li>{_rich(li)}</li>')
         P.append('</ul></div>')
 
-    P.append(f'<footer>{_rich(r.get("footer",""))}</footer></div></body></html>')
+    P.append(f'<footer>{_rich(r.get("footer",""))}</footer></div>')
+    if oh and oh.get('days'):
+        P.append(f'<script>{JS}</script>')
+    P.append('</body></html>')
     return '\n'.join(P)
 
 
