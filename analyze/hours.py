@@ -13,12 +13,12 @@
 報告上 yr 一律稱「挪威氣象局」。時刻一律寫成「下午 1 點到晚上 8 點」：
 起點是整點開始，終點是最後一個有雨的小時結束；yr 的「17 時 0.2」是 17:00–18:00 這一小時，寫成「下午 5–6 點」。
 
-每小時的判斷（和雨量表的判準一致）：
-  氣象署降雨機率 50% 以上 → 帶傘；30–40% → 帶折傘
-  挪威氣象局那天合計 1 mm 以上、且這小時有雨（0.1 mm 以上）→ 帶傘；那天合計不到 1 mm → 不追蹤
-  兩邊取較重的；前後都要帶、中間空檔 3 小時以內的算成同一段；
-  緊接在帶傘前後、3 小時以內的帶折傘也併進帶傘（反正已經帶著傘）
+每小時的判斷（和雨量表的判準一致，只有「帶傘」一級，不分折傘）：
+  氣象署降雨機率 30% 以上 → 帶傘
+  挪威氣象局那天合計 1 mm 以上、且這小時有雨（0.1 mm 以上）→ 帶傘；那天合計不到 1 mm → 不看挪威氣象局
+  任一邊符合就帶傘；時段照每小時的結果直接連起來，不另外併段。
 那天有任何一小時要帶才列出來；其餘地點寫成一句「不用帶傘」。
+單日 30 mm 以上，或和前後一天合計 30 mm 以上且這天承載較多 → 標「挪行程」。
 """
 import datetime as dt
 
@@ -27,11 +27,9 @@ SHORT = {'台北市': '台北', '板橋區': '板橋', '中和區': '中和', '�
          '樹林區': '樹林', '新竹市': '新竹', '竹北市': '竹北'}
 WD = '一二三四五六日'
 REL = ['今天', '明天', '後天', '大後天']
-LV_NAME = {2: '帶傘', 1: '帶折傘'}
-GAP = 3                     # 兩段要帶的時段之間，空檔在這個小時數以內就併成一段
 
 HEADING = '三日內帶傘時段'
-INTRO = '挪威氣象局與氣象署的預報判斷後，各地幾點到幾點要帶傘（判準見最下方「資料來源與方法」）。'
+INTRO = '挪威氣象局與氣象署的預報判斷後，各地幾點到幾點要帶傘：氣象署降雨機率 30% 以上，或挪威氣象局全天 1 mm 以上的下雨時段。'
 
 
 def _md(d):
@@ -127,7 +125,7 @@ def span(a, b):
 # ───────────────────────── 每地每天 ─────────────────────────
 
 def hour_levels(hourly, blocks, day_mm, rows, md, from_hour):
-    """這天 24 小時的判斷：2 帶傘、1 帶折傘、0 不用帶、None 已過或沒有預報。"""
+    """這天 24 小時的判斷：1 帶傘、0 不用帶、None 已過或沒有預報。"""
     yr = {}
     for d, h, v in hourly:
         if d == md:
@@ -150,44 +148,18 @@ def hour_levels(hourly, blocks, day_mm, rows, md, from_hour):
     for h in range(24):
         if h < from_hour or (h not in yr and h not in pop):
             lv.append(None)
-            continue
-        x = 0
-        p = pop.get(h, 0)
-        if p >= 50:
-            x = 2
-        elif p >= 30:
-            x = 1
-        if wet_day and yr.get(h, 0) >= 0.1:
-            x = 2
-        lv.append(x)
-    return _smooth(lv)
-
-
-def _smooth(lv):
-    """減少零碎時段，讓讀者看到的是「出門要不要帶」：
-    1. 前後都要帶、中間空檔 GAP 小時以內 → 併成同一段（先併帶傘，再併帶折傘）
-    2. 緊接在帶傘前後、GAP 小時以內的帶折傘 → 併進帶傘（反正已經帶著傘）"""
-    lv = list(lv)
-    for L in (2, 1):
-        idx = [h for h, x in enumerate(lv) if x is not None and x >= L]
-        for a, b in zip(idx, idx[1:]):
-            gap = range(a + 1, b)
-            if 0 < len(gap) <= GAP and all(lv[g] is not None for g in gap):
-                for g in gap:
-                    lv[g] = max(lv[g], L)
-    for a, b in segments(lv, 1):
-        touch = (a > 0 and lv[a - 1] == 2) or (b < 24 and lv[b] == 2)
-        if touch and b - a <= GAP:
-            for h in range(a, b):
-                lv[h] = 2
+        elif pop.get(h, 0) >= 30 or (wet_day and yr.get(h, 0) >= 0.1):
+            lv.append(1)
+        else:
+            lv.append(0)
     return lv
 
 
-def segments(lv, L):
-    """等級剛好是 L 的連續時段 [(起, 迄)]。"""
+def segments(lv):
+    """要帶傘的連續時段 [(起, 迄)]。"""
     out = []
     for h, x in enumerate(lv):
-        if x == L:
+        if x == 1:
             if out and out[-1][1] == h:
                 out[-1][1] = h + 1
             else:
@@ -196,7 +168,7 @@ def segments(lv, L):
 
 
 def _cells(lv):
-    """色帶格子：[起, 小時數, 等級]，等級 -1 = 已過或沒有預報。"""
+    """色帶格子：[起, 小時數, 等級]，等級 1 帶傘、0 不用帶、-1 已過或沒有預報。"""
     out = []
     for h, x in enumerate(lv):
         x = -1 if x is None else x
@@ -208,8 +180,8 @@ def _cells(lv):
 
 
 def days_for(snap):
-    """[{date, label, rel, rows: [{locs, level, lines, cells}], dry: [...]}]。
-    level：挪行程／帶傘／帶折傘；lines：[[帶傘, 時段], [帶折傘, 時段]]。"""
+    """[{date, label, rel, rows: [{locs, level, when, cells}], dry: [...]}]。
+    level：帶傘或挪行程；when：要帶傘的時段（白話）。"""
     fc = snap.get('forecasts', {})
     yr = fc.get('yr', {})
     daily = yr.get('by_loc', {})
@@ -231,21 +203,20 @@ def days_for(snap):
             yv = dl.get(md)
             lv = hour_levels(hourly.get(loc, []), blocks.get(loc, []), yv, cwa.get(loc, []), md,
                              t0.hour if i == 0 else 0)
-            top = max((x for x in lv if x is not None), default=0)
-            if not top:
+            segs = segments(lv)
+            if not segs:
                 dry.append(SHORT[loc])
                 continue
-            badge = LV_NAME[top]
+            badge = '帶傘'
             # 挪行程：單日 30 mm 以上，或和前後一天合計 30 mm 以上且這天是承載較多的那天
             if yv is not None:
                 for nb in (d - dt.timedelta(days=1), d + dt.timedelta(days=1)):
                     ov = dl.get(_md(nb))
                     if yv >= 30 or (ov is not None and yv + ov >= 30 and yv >= ov):
                         badge = '挪行程'
-            lines = [[LV_NAME[L], '、'.join(span(a, b) for a, b in segments(lv, L))]
-                     for L in (2, 1) if segments(lv, L)]
-            key = (badge, str(lines), str(_cells(lv)))
-            g = groups.setdefault(key, {'locs': [], 'level': badge, 'lines': lines, 'cells': _cells(lv)})
+            when = '、'.join(span(a, b) for a, b in segs)
+            key = (badge, when, str(_cells(lv)))
+            g = groups.setdefault(key, {'locs': [], 'level': badge, 'when': when, 'cells': _cells(lv)})
             g['locs'].append(SHORT[loc])
         rows = []
         for g in groups.values():
@@ -262,7 +233,7 @@ def digest_lines(days):
     for d in days:
         out.append(f"{d['label']} {d['rel']}")
         for r in d['rows']:
-            out.append(f"  {r['locs']}｜{r['level']}｜" + '；'.join(f'{a} {b}' for a, b in r['lines']))
+            out.append(f"  {r['locs']}｜{r['level']}｜{r['when']}")
         if d['dry']:
             out.append(f"  不用帶：{'、'.join(d['dry'])}")
     return out

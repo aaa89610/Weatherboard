@@ -226,6 +226,8 @@ def check():
 
     # 報告用字：yr 一律寫「挪威氣象局」；時刻寫成「下午 1 點到晚上 8 點」，不要寫「13–20 時」
     vis = json.dumps({k: v for k, v in rep.items() if k != 'outlook_hours'}, ensure_ascii=False)
+    for m in re.finditer(r'折傘', vis):
+        errs.append(f'帶傘不再分折傘（氣象署 30% 以上就寫帶傘）：…{vis[max(0, m.start() - 15):m.end() + 10]}…')
     for m in re.finditer(r'(?<![A-Za-z])yr(?!\.no)', vis):
         errs.append(f'報告內文出現「yr」，請寫成「挪威氣象局」：…{vis[max(0, m.start() - 15):m.end() + 15]}…')
     for m in re.finditer(r'\d{1,2}\s*(?:[–-]\s*\d{1,2}\s*)?時(?!間|段|刻|候|雨|速)', vis):

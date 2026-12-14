@@ -122,7 +122,7 @@ a:hover{border-bottom-color:var(--cyan)}
  .scroll td.g:empty{display:none}
 }
 /* 三日內帶傘時段（判斷後的結果） */
-.hx{--l2:#35e0d8;--l1:#ffb636;--zero:#1b2434;--past:#121926}
+.hx{--on:#35e0d8;--zero:#1b2434;--past:#121926}
 .hx-intro{color:var(--dim);font-size:13.5px;margin:-4px 0 14px}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:6px;font-size:12px;color:var(--dim)}
 .sw{display:inline-block;width:14px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:4px}
@@ -133,17 +133,13 @@ a:hover{border-bottom-color:var(--cyan)}
 .hrow-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .hloc{font-size:15.5px;font-weight:650}
 .lv{font-size:12.5px;font-weight:700;padding:3px 10px;border-radius:999px;white-space:nowrap}
-.lv-umb{background:rgba(53,224,216,.14);color:var(--cyan)}
-.lv-fold{background:rgba(255,182,54,.15);color:var(--amber)}
 .lv-move{background:rgba(255,90,110,.16);color:var(--red)}
 .when{margin:7px 0 9px;font-size:15px;line-height:1.6}
-.when div+div{margin-top:2px}
-.when b{font-weight:650;margin-right:6px}
-.when .k2{color:var(--cyan)}.when .k1{color:var(--amber)}
+.when b{font-weight:650;margin-right:6px;color:var(--cyan)}
 .cells{display:grid;grid-template-columns:repeat(24,1fr);gap:1px;height:12px}
 .cells i{display:block;border-radius:2px;background:var(--zero);min-width:0}
 .cells i.past{background:repeating-linear-gradient(135deg,var(--past) 0 3px,transparent 3px 6px)}
-.cells i.l2{background:var(--l2)}.cells i.l1{background:var(--l1)}
+.cells i.on{background:var(--on)}
 .ticks{display:grid;grid-template-columns:repeat(4,1fr);font-family:var(--mono);font-size:10px;color:var(--faint);
  position:relative;height:13px;margin-top:3px}
 .ticks i{font-style:normal}
@@ -196,8 +192,7 @@ def _staleness(r):
                     '期間天氣可能已經改變。'}
 
 
-LV_CLS = {'帶傘': 'lv-umb', '帶折傘': 'lv-fold', '挪行程': 'lv-move'}
-LV_WORD = {2: '帶傘', 1: '帶折傘', 0: '不用帶', -1: '已過或沒有預報'}
+LV_WORD = {1: '帶傘', 0: '不用帶', -1: '已過或沒有預報'}
 
 
 def _hours_mod():
@@ -207,37 +202,33 @@ def _hours_mod():
 
 
 def _strip(cells):
-    """24 格色帶：判斷後的等級（帶傘／帶折傘／不用帶／已過）。"""
+    """24 格色帶：判斷後的結果（帶傘／不用帶／已過）。"""
     H = _hours_mod()
     out = []
     for h, n, x in cells:
-        cls = {2: 'l2', 1: 'l1', 0: '', -1: 'past'}[x]
+        cls = {1: 'on', 0: '', -1: 'past'}[x]
         out.append(f'<i class="{cls}" style="grid-column:{h + 1}/span {n}" '
                    f'title="{html.escape(H.span(h, h + n))} {LV_WORD[x]}"></i>')
     return ''.join(out)
 
 
 def hours_v2(P, oh):
-    """三日內帶傘時段：判斷後的結果，每天每組地點一張卡——等級、幾點到幾點、一條 24 小時色帶。"""
+    """三日內帶傘時段：判斷後的結果，每天每組地點一張卡——幾點到幾點要帶傘、一條 24 小時色帶。"""
     P.append(f'<h2>{e(oh.get("heading", "三日內帶傘時段"))}</h2><div class="hx">')
     if oh.get('intro'):
         P.append(f'<p class="hx-intro">{_rich(oh["intro"])}<span class="legend">'
-                 '<span><i class="sw" style="background:var(--l2)"></i>帶傘</span>'
-                 '<span><i class="sw" style="background:var(--l1)"></i>帶折傘</span>'
+                 '<span><i class="sw" style="background:var(--on)"></i>帶傘</span>'
                  '<span><i class="sw" style="background:var(--zero)"></i>不用帶</span>'
                  '<span><i class="sw" style="background:repeating-linear-gradient(135deg,#2a3448 0 3px,transparent 3px 6px)"></i>已過</span>'
                  '</span></p>')
     for d in oh['days']:
         P.append(f'<section class="hday"><h3 class="hday-h">{e(d["label"])}<span>{e(d.get("rel", ""))}</span></h3>')
         for r in d['rows']:
-            # 等級已寫在時段前面，右上角的標籤只留「挪行程」這種要特別注意的
+            # 右上角的標籤只留「挪行程」這種要特別注意的
             badge = f'<span class="lv lv-move">{e(r["level"])}</span>' if r['level'] == '挪行程' else ''
             P.append(f'<div class="hrow"><div class="hrow-top"><span class="hloc">{e(r["locs"])}</span>{badge}</div>'
-                     '<div class="when">')
-            for name, when in r['lines']:
-                k = 'k2' if name == '帶傘' else 'k1'
-                P.append(f'<div><b class="{k}">{e(name)}</b>{e(when)}</div>')
-            P.append(f'</div><div class="cells">{_strip(r["cells"])}</div>'
+                     f'<div class="when"><b>帶傘</b>{e(r["when"])}</div>'
+                     f'<div class="cells">{_strip(r["cells"])}</div>'
                      '<div class="ticks"><i>0</i><i>6</i><i>12</i><i>18</i><i>24 點</i></div></div>')
         if d.get('dry'):
             msg = '七地都不用帶傘' if len(d['dry']) == 7 else f"{'、'.join(d['dry'])}不用帶傘"
