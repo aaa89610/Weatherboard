@@ -88,7 +88,6 @@ th{font-family:var(--mono);font-size:10.5px;letter-spacing:.13em;text-transform:
  color:var(--faint);font-weight:600;background:var(--panel-2)}
 tbody tr:last-child td{border-bottom:none}
 td.g{color:var(--dim);white-space:normal;min-width:210px}
-td.w{white-space:normal;min-width:190px}
 .note{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--violet);
  border-radius:11px;padding:16px 18px;color:var(--dim);font-size:13.5px}
 .note b{color:var(--ink)}
@@ -212,8 +211,8 @@ def _staleness(r):
     return {'level': 'amber', 'tag': '● 注意 · 資料非即時',
             'title': f'觀測資料已是 {h} 小時 {m} 分鐘前的狀態',
             'body': f'本頁的實測值來自 <m>{stamp}</m> 的快照，不是此刻的天氣。<br>'
-                    '更新在本機排程執行（每日 07、11、16、21 時），電腦關機或未開啟 Claude 時會延後，'
-                    '因此兩次快照之間可能相隔數小時。<b>判讀內容描述的是該快照時刻的狀態</b>，'
+                    '更新由雲端排程執行（每天早上 7 點、上午 11 點、下午 4 點、晚上 9 點），'
+                    '某一輪失敗或沒有新資料時，兩次快照之間會相隔較久。<b>判讀內容描述的是該快照時刻的狀態</b>，'
                     '期間天氣可能已經改變。'}
 
 
@@ -265,7 +264,7 @@ def _cells(cells, kind, from_hour):
 
 
 def hours_v2(P, oh):
-    """三日內下雨時段（第二版）：每天每地一張卡，白話時段 + 24 小時色帶。"""
+    """三日內下雨時段：每天每地一張卡——建議、兩條 24 小時色帶（挪威氣象局雨量、氣象署降雨機率）、白話時段。"""
     P.append(f'<h2>{e(oh.get("heading", "三日內下雨時段"))}</h2><div class="hx">')
     if oh.get('intro'):
         P.append('<div class="note hx-intro">' + ''.join(f'<p>{_rich(x)}</p>' for x in oh['intro']))
@@ -382,7 +381,7 @@ def render(r):
                 P.extend(paras)
             P.append('</div>')
 
-    def table(heading, t, wrap=()):
+    def table(heading, t):
         P.append(f'<h2>{e(heading)}</h2><div class="scroll"><table><thead><tr>')
         for h in t['cols']:
             P.append(f'<th>{e(h)}</th>')
@@ -390,7 +389,7 @@ def render(r):
         for row in t['rows']:
             cells = []
             for i, c in enumerate(row):
-                cls = ' class="g"' if i == len(row) - 1 else (' class="w"' if i in wrap else '')
+                cls = ' class="g"' if i == len(row) - 1 else ''
                 lab = f' data-label="{html.escape(str(t["cols"][i]))}"' if i < len(t['cols']) else ''
                 cells.append(f'<td{cls}{lab}>{_rich(c)}</td>')
             P.append('<tr>' + ''.join(cells) + '</tr>')
@@ -399,11 +398,10 @@ def render(r):
     if r.get('outlook'):
         table(r.get('out_heading', '後續展望'), r['outlook'])
     # 三日內下雨時段（逐時）：前四欄由 local_update.py hours 從快照算出，判讀只寫「建議」欄
+    # 三日內下雨時段：程式算時段、色帶、等級（local_update.py hours），判讀只寫每列的 advice
     oh = r.get('outlook_hours')
     if oh and oh.get('days'):
         hours_v2(P, oh)
-    elif oh:
-        table(oh.get('heading', '三日內下雨時段'), oh, wrap=(2, 3))
     # 氣溫表。結構與 outlook 相同，多一個自己的標題。
     if r.get('outlook_extra'):
         table(r['outlook_extra'].get('heading', '溫度'), r['outlook_extra'])

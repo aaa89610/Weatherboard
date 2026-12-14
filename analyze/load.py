@@ -174,8 +174,8 @@ if __name__ == '__main__':
     if v2:
         sys.path.insert(0, os.path.join(ROOT, 'analyze'))
         import hours as H
-        rows, dates = H.rows_for(v2[-1][1])
-        print(f"\n── 三日內下雨時段（逐時，{dates[0]:%m/%d}–{dates[-1]:%m/%d}；"
-              "yr 日雨量 1 mm 以上或氣象署 30% 以上才列）──")
-        for r in rows:
-            print('  ' + ' ｜ '.join(r))
+        days = H.days_for(v2[-1][1])
+        print(f"\n── 三日內下雨時段（逐時，{days[0]['date']}–{days[-1]['date']}；"
+              "挪威氣象局＝yr；日雨量 1 mm 以上或氣象署 30% 以上才列）──")
+        for line in H.digest_lines(days):
+            print('  ' + line)
