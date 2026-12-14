@@ -175,7 +175,7 @@ if __name__ == '__main__':
         sys.path.insert(0, os.path.join(ROOT, 'analyze'))
         import hours as H
         days = H.days_for(v2[-1][1])
-        print(f"\n── 三日內下雨時段（逐時，{days[0]['date']}–{days[-1]['date']}；"
-              "挪威氣象局＝yr；日雨量 1 mm 以上或氣象署 30% 以上才列）──")
+        print(f"\n── 三日內帶傘時段（判斷後，{days[0]['date']}–{days[-1]['date']}；"
+              "和 local_update.py hours 寫進報告的相同）──")
         for line in H.digest_lines(days):
             print('  ' + line)

@@ -11,8 +11,8 @@ prepare  git pull → fetch_v2.py 抓取 → load.py --check
 digest   load.py 的跨時間摘要，附上前 3 輪判讀紀錄，寫進暫存目錄的 weatherboard_digest.txt
          （Windows：%USERPROFILE%/AppData/Local/Temp/；Linux：/tmp/）
          （UTF-8；全文約 50 KB，超過 Bash 工具的輸出上限，所以不直接印出）
-hours    從最新快照算出「三日內下雨時段」區塊，寫進 report.json 的 outlook_hours
-         （時段、色帶、帶傘等級都是程式算的，判讀端只補每列的 advice；程式算的部分完全相同的列沿用上一版的建議）
+hours    從最新快照算出「三日內帶傘時段」，寫進 report.json 的 outlook_hours
+         （判斷後的帶傘／帶折傘時段，整塊都是程式照判準算的，判讀端不寫）
 check    查核 report.json：三張表逐格對照最新快照、星期、判讀條數、HTML 實體、render 結果
          結束碼 0：通過；1：有錯誤（逐項列出）
 publish  render.py → 本機 commit report.json / report.html → push 到 GitHub（觸發 Pages 部署）
@@ -97,40 +97,25 @@ def _latest_snap():
 
 
 def hours():
-    """把「三日內下雨時段」區塊寫進 report.json。advice：程式算的部分和上一版一模一樣的列沿用，其餘留空讓判讀補。"""
+    """把「三日內帶傘時段」寫進 report.json。整塊都是程式照判準算的，判讀端不必補、也不要改。"""
     import json
     sys.path.insert(0, os.path.join(ROOT, 'analyze'))
     import hours as H
     path, snap = _latest_snap()
     if not snap.get('forecasts', {}).get('yr', {}).get('hourly'):
-        print(f'{os.path.basename(path)} 沒有挪威氣象局（yr）逐時資料（parser 8 以前的快照或 yr 抓取失敗）。'
-              '區塊照樣產生，挪威氣象局那行會寫「沒有預報」，報告要據實說明。')
+        print(f'{os.path.basename(path)} 沒有挪威氣象局（yr）逐時資料（parser 8 以前的快照或 yr 抓取失敗）：'
+              '帶傘時段只靠氣象署算，報告要據實說明。')
     days = H.days_for(snap)
     rp = os.path.join(ROOT, 'report.json')
     rep = json.load(open(rp, encoding='utf-8'))
-    key = lambda d, r: json.dumps([d['date'], {k: v for k, v in r.items() if k != 'advice'}], ensure_ascii=False)
-    old = {key(d, r): r.get('advice', '') for d in rep.get('outlook_hours', {}).get('days', []) for r in d['rows']}
-    todo = 0
-    for d in days:
-        for r in d['rows']:
-            r['advice'] = old.get(key(d, r), '')
-            todo += not r['advice']
     rep['outlook_hours'] = {'heading': H.HEADING, 'intro': H.INTRO, 'days': days}
     with open(rp, 'w', encoding='utf-8') as f:
         json.dump(rep, f, ensure_ascii=False, indent=2)
         f.write('\n')
-    n = sum(len(d['rows']) for d in days)
-    print(f"三日內下雨時段 {len(days)} 天、{n} 列已寫入 report.json 的 outlook_hours.days：")
-    for d in days:
-        print(f"{d['label']} {d['rel']}")
-        for r in d['rows']:
-            print(f"  [{r['locs']}｜{r['level']}] advice：{r['advice'] or '（待補）'}")
-            print(f"     挪威氣象局：{r['yr']}")
-            print(f"     氣象署：{r['cwa']}")
-        if d['dry']:
-            print(f"  不用帶：{'、'.join(d['dry'])}")
-    print(f'advice 待補 {todo} 列：只改 advice，其他欄位不要動，改了 check 會報錯。' if todo
-          else 'advice 都沿用上一版，請逐列確認仍然適用。')
+    print(f"三日內帶傘時段已寫入 report.json 的 outlook_hours（{len(days)} 天）：")
+    for line in H.digest_lines(days):
+        print('  ' + line)
+    print('這一塊不必補也不要改；判讀重點（findings）、副標提到帶傘時段時，照這裡的時段寫。')
     return 0
 
 
@@ -194,21 +179,10 @@ def check():
     got_days = oh.get('days') or []
     got_rows = [r for d in got_days for r in d.get('rows', [])]
     if not got_days:
-        errs.append('沒有「三日內下雨時段」（outlook_hours.days）：先跑 local_update.py hours')
-    else:
-        exp = json.loads(json.dumps(H.strip_advice(H.days_for(snap))))
-        if H.strip_advice(got_days) != exp:
-            errs.append('三日內下雨時段的程式欄位被改過或過期（只能改 advice）：重跑 local_update.py hours')
-        if oh.get('heading') != H.HEADING or oh.get('intro') != H.INTRO:
-            errs.append('三日內下雨時段的標題或說明被改過：重跑 local_update.py hours')
-        for d in got_days:
-            for r in d.get('rows', []):
-                if not strip(r.get('advice', '')):
-                    errs.append(f"三日內下雨時段 {d['label']} {r['locs']} 的 advice 是空的")
-                elif r['level'] not in strip(r['advice']) and not (
-                        r['level'] == '帶折傘' and '折傘' in r['advice']):
-                    warns.append(f"三日內下雨時段 {d['label']} {r['locs']}：等級是「{r['level']}」，"
-                                 f"advice 沒寫到這兩個字，確認說法一致：{r['advice']}")
+        errs.append('沒有「三日內帶傘時段」（outlook_hours.days）：先跑 local_update.py hours')
+    elif (got_days != json.loads(json.dumps(H.days_for(snap)))
+          or oh.get('heading') != H.HEADING or oh.get('intro') != H.INTRO):
+        errs.append('三日內帶傘時段被改過或過期（這一塊全由程式產生）：重跑 local_update.py hours')
 
     # 氣象署逐時「有降雨描述」的地區逐地列出：判讀提到地區時常漏掉其中幾地（例如中和）
     for loc, hrs in (snap.get('forecasts', {}).get('cwa_pop', {}).get('by_loc') or {}).items():
@@ -248,11 +222,10 @@ def check():
     if html.count('<table') != 2:
         errs.append(f"render 後表格 {html.count('<table')} 張，應為 2 張（雨量、氣溫）")
     if html.count('class="hrow"') != len(got_rows):
-        errs.append('render 後三日內下雨時段的卡片數和 outlook_hours 對不上')
+        errs.append('render 後三日內帶傘時段的卡片數和 outlook_hours 對不上')
 
     # 報告用字：yr 一律寫「挪威氣象局」；時刻寫成「下午 1 點到晚上 8 點」，不要寫「13–20 時」
     vis = json.dumps({k: v for k, v in rep.items() if k != 'outlook_hours'}, ensure_ascii=False)
-    vis += json.dumps([r.get('advice', '') for r in got_rows], ensure_ascii=False)
     for m in re.finditer(r'(?<![A-Za-z])yr(?!\.no)', vis):
         errs.append(f'報告內文出現「yr」，請寫成「挪威氣象局」：…{vis[max(0, m.start() - 15):m.end() + 15]}…')
     for m in re.finditer(r'\d{1,2}\s*(?:[–-]\s*\d{1,2}\s*)?時(?!間|段|刻|候|雨|速)', vis):
@@ -266,7 +239,7 @@ def check():
               (('表格', '<table'), ('特報', 'class="alert'), ('詳細說明', 'class="more"'), ('過舊橫幅', '資料非即時'))}
     rows = (len(rep.get('outlook', {}).get('rows', [])), len(rep.get('outlook_extra', {}).get('rows', [])),
             len(got_rows))
-    print(f"快照 {os.path.basename(snaps[-1])}｜判讀 {n} 條｜雨量表 {rows[0]} 列｜下雨時段 {rows[2]} 列｜氣溫表 {rows[1]} 列"
+    print(f"快照 {os.path.basename(snaps[-1])}｜判讀 {n} 條｜雨量表 {rows[0]} 列｜帶傘時段 {rows[2]} 張卡｜氣溫表 {rows[1]} 列"
           f"｜render：" + '、'.join(f'{k} {v}' for k, v in counts.items()) + f"｜預覽 {preview}")
     for w in warns:
         print('提醒：', w)
@@ -318,7 +291,7 @@ if __name__ == '__main__':
     meaning = {
         'prepare': {0: '有新快照，繼續判讀', 1: '沒有新資料，本次跳過', 2: 'pull 或抓取失敗，本次不更新'},
         'digest': {0: '完成'},
-        'hours': {0: '下雨時段已寫入，補完 advice 再 check'},
+        'hours': {0: '帶傘時段已寫入'},
         'check': {0: '查核通過', 1: '查核未通過，改完再跑一次'},
         'publish': {0: '完成', 2: 'render 或 commit 失敗', 3: 'push 失敗，commit 留在本機'},
     }[a.cmd]

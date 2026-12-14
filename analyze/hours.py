@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""三日內下雨時段（逐時）——從快照算出 report.json 的 outlook_hours。
+"""三日內下雨時段——從快照算出 report.json 的 outlook_hours：判斷後「幾點到幾點要帶傘」。
 
 純函式，不讀寫檔案。由 local_update.py 的 hours（填寫）與 check（查核）、load.py 的摘要共用，
-三處算出來的一定一樣；判讀端只寫每一列的「建議」（advice）。
+三處算出來的一定一樣。整個區塊都是程式照判準算的，判讀端不寫這一塊。
 
 資料來源（fetch_v2.py parser 8 起）：
   forecasts.yr.hourly[地點]   = [[MM/DD, 時, mm], ...]         挪威氣象局（yr.no）逐時，約未來 60 小時（含 0）
@@ -13,8 +13,12 @@
 報告上 yr 一律稱「挪威氣象局」。時刻一律寫成「下午 1 點到晚上 8 點」：
 起點是整點開始，終點是最後一個有雨的小時結束；yr 的「17 時 0.2」是 17:00–18:00 這一小時，寫成「下午 5–6 點」。
 
-列入條件和判準一致：某天某地挪威氣象局日雨量 1 mm 以上，或氣象署當天有 30% 以上的時段；
-其餘地點寫成一句「不用帶傘」。
+每小時的判斷（和雨量表的判準一致）：
+  氣象署降雨機率 50% 以上 → 帶傘；30–40% → 帶折傘
+  挪威氣象局那天合計 1 mm 以上、且這小時有雨（0.1 mm 以上）→ 帶傘；那天合計不到 1 mm → 不追蹤
+  兩邊取較重的；前後都要帶、中間空檔 3 小時以內的算成同一段；
+  緊接在帶傘前後、3 小時以內的帶折傘也併進帶傘（反正已經帶著傘）
+那天有任何一小時要帶才列出來；其餘地點寫成一句「不用帶傘」。
 """
 import datetime as dt
 
@@ -23,22 +27,11 @@ SHORT = {'台北市': '台北', '板橋區': '板橋', '中和區': '中和', '�
          '樹林區': '樹林', '新竹市': '新竹', '竹北市': '竹北'}
 WD = '一二三四五六日'
 REL = ['今天', '明天', '後天', '大後天']
-# 每小時雨量的雨勢字眼。小 / 中 / 大的分界 2.5、7.6 mm 是美國氣象學會的定義；
-# 0.5 以下叫「零星小雨」是本看板自訂的。
-INTENS = [(7.6, '大雨'), (2.5, '中雨'), (0.5, '小雨'), (0.1, '零星小雨')]
-LEVELS = ('挪行程', '帶傘', '帶折傘')
+LV_NAME = {2: '帶傘', 1: '帶折傘'}
+GAP = 3                     # 兩段要帶的時段之間，空檔在這個小時數以內就併成一段
 
-HEADING = '三日內下雨時段'
-INTRO = [
-    '<b>挪威氣象局</b>（yr.no）：挪威氣象研究所和挪威公共廣播 NRK 合辦的天氣網站。'
-    '台灣的預報由歐洲中期天氣預報中心（ECMWF）的全球模式算出，給的是<b>每小時會下多少雨（mm）</b>；'
-    '約 60 小時內每小時一筆，之後每 6 小時一筆。',
-    '<b>氣象署</b>：中央氣象署的鄉鎮預報，給的是<b>這段時間下雨的機率（%）</b>；'
-    '前 24 小時每小時一筆，之後每 3 小時一筆。一個估「下多少」、一個估「會不會下」，時段對不上很常見，兩邊都列出來。',
-    '<b>怎麼判斷</b>：挪威氣象局全天 1 mm 以上，或氣象署有 50% 以上的時段 → 帶傘；'
-    '氣象署最高 30–40% → 帶折傘備用；兩邊都沒到 → 不用帶；單日或相鄰兩天合計 30 mm 以上 → 挪行程。'
-    '「下午 1 點到晚上 8 點」指 13:00 開始、20:00 結束。色帶上的格子點一下可看該小時的數字。',
-]
+HEADING = '三日內帶傘時段'
+INTRO = '挪威氣象局與氣象署的預報判斷後，各地幾點到幾點要帶傘（判準見最下方「資料來源與方法」）。'
 
 
 def _md(d):
@@ -131,111 +124,92 @@ def span(a, b):
     return f'{p1} {h1} 點到{nxt}{p2} {h2} 點'
 
 
-def intensity(v):
-    for t, w in INTENS:
-        if v >= t:
-            return w
-    return ''
-
-
-def _f(v):
-    return f'{v:.1f}'
-
-
 # ───────────────────────── 每地每天 ─────────────────────────
 
-def yr_day(hourly, blocks, md):
-    """挪威氣象局某地某天的 (白話描述, 色帶格子)。格子 = [起點, 小時數, mm, 是否 6 小時總量]。"""
-    hrs = [(h, v or 0) for d, h, v in hourly if d == md]
-    cells = [[h, 1, v, 0] for h, v in hrs]
-    blk = []
-    for d, h, n, v in blocks:
+def hour_levels(hourly, blocks, day_mm, rows, md, from_hour):
+    """這天 24 小時的判斷：2 帶傘、1 帶折傘、0 不用帶、None 已過或沒有預報。"""
+    yr = {}
+    for d, h, v in hourly:
         if d == md:
-            blk.append((h, n, v or 0))
-            cells.append([h, min(n, 24 - h), v or 0, 1])
-        elif h + n > 24 and _next(d) == md:
-            # 前一天開始、跨過午夜的 6 小時格：今天也畫出來（文字只在起始那天寫）
-            cells.append([0, h + n - 24, v or 0, 1])
-    groups = []                                   # 連續有雨（0.1 mm 以上）的整點
-    for h, v in hrs:
-        if v < 0.1:
+            yr[h] = v or 0
+    for d, h, n, v in blocks:                      # 6 小時一格：整格同一個值
+        for k in range(n):
+            hh = h + k
+            if d == md and hh < 24:
+                yr.setdefault(hh, v or 0)
+            elif hh >= 24 and _next(d) == md:
+                yr.setdefault(hh - 24, v or 0)
+    pop = {}
+    for r in rows:
+        if r['date'] == md:
+            for k in range(r['span']):
+                if r['hour'] + k < 24:
+                    pop[r['hour'] + k] = r.get('pop') or 0
+    wet_day = day_mm is not None and day_mm >= 1.0
+    lv = []
+    for h in range(24):
+        if h < from_hour or (h not in yr and h not in pop):
+            lv.append(None)
             continue
-        if groups and h == groups[-1][-1][0] + 1:
-            groups[-1].append((h, v))
-        else:
-            groups.append([(h, v)])
-    parts = []
-    for g in groups:
-        a, b = g[0][0], g[-1][0] + 1
-        vs = [v for _, v in g]
-        hi, lo = max(vs), min(vs)
-        if len(g) == 1:
-            parts.append(f'{span(a, b)}{intensity(hi)}（{_f(hi)} mm）')
-            continue
-        amt = f'每小時 {_f(lo)}–{_f(hi)} mm' if lo != hi else f'每小時 {_f(hi)} mm'
-        if hi >= 0.5 and lo != hi:
-            ph = min(h for h, v in g if v == hi)     # 同值取較早的整點
-            amt += f'，{span(ph, ph + 1)}最大'
-        parts.append(f'{span(a, b)}{intensity(hi)}（{amt}）')
-    if hrs and not parts:
-        text = '沒有雨（每小時都是 0）' if not blk else ''
-    else:
-        text = '；'.join(parts)
-    if blk:
-        wet = [f'{span(h, h + n)} {_f(v)} mm' for h, n, v in blk if v >= 0.1]
-        tail = f'{at(blk[0][0])}以後只有每 6 小時的總量：' + ('、'.join(wet) if wet else '都是 0')
-        if hrs and not parts:
-            tail = f'{span(hrs[0][0], hrs[-1][0] + 1)}沒有雨；' + tail
-        text = (text + '；' if text else '') + tail
-    return text or '沒有預報', sorted(cells)
+        x = 0
+        p = pop.get(h, 0)
+        if p >= 50:
+            x = 2
+        elif p >= 30:
+            x = 1
+        if wet_day and yr.get(h, 0) >= 0.1:
+            x = 2
+        lv.append(x)
+    return _smooth(lv)
 
 
-def cwa_day(rows, md):
-    """氣象署某地某天的 (白話描述, 色帶格子)。格子 = [起點, 小時數, 降雨機率, 天氣描述]。
-    30–40% 和 50% 以上分開寫（一個帶折傘、一個帶傘）。"""
-    day = [r for r in rows if r['date'] == md]
-    if not day:
-        return '沒有預報', []
-    cells = [[r['hour'], min(r['span'], 24 - r['hour']), r.get('pop') or 0, r.get('wx') or ''] for r in day]
-    segs = []                                     # [起, 迄, 最低, 最高, 等級, 天氣描述]
-    for r in day:
-        p = r.get('pop') or 0
-        a, b = r['hour'], min(r['hour'] + r['span'], 24)
-        tier = 2 if p >= 50 else (1 if p >= 30 else 0)
-        if not tier:
-            continue
-        if segs and segs[-1][4] == tier and segs[-1][1] == a:
-            s = segs[-1]
-            s[1], s[2], s[3] = b, min(s[2], p), max(s[3], p)
-            s[5].append(r.get('wx') or '')
-        else:
-            segs.append([a, b, p, p, tier, [r.get('wx') or '']])
-    end_all = min(day[-1]['hour'] + day[-1]['span'], 24)
-    tail = f'；氣象署預報只到{at(end_all)}' if end_all < 24 and day[-1] is rows[-1] else ''
-    if not segs:
-        top = max((r.get('pop') or 0) for r in day)
-        return f'30% 以下（最高 {top}%）' + tail, cells
-    # 天氣描述（短暫陣雨、短暫雨…）每筆都在變，寫進來只會更亂；只有提到打雷才寫
+def _smooth(lv):
+    """減少零碎時段，讓讀者看到的是「出門要不要帶」：
+    1. 前後都要帶、中間空檔 GAP 小時以內 → 併成同一段（先併帶傘，再併帶折傘）
+    2. 緊接在帶傘前後、GAP 小時以內的帶折傘 → 併進帶傘（反正已經帶著傘）"""
+    lv = list(lv)
+    for L in (2, 1):
+        idx = [h for h, x in enumerate(lv) if x is not None and x >= L]
+        for a, b in zip(idx, idx[1:]):
+            gap = range(a + 1, b)
+            if 0 < len(gap) <= GAP and all(lv[g] is not None for g in gap):
+                for g in gap:
+                    lv[g] = max(lv[g], L)
+    for a, b in segments(lv, 1):
+        touch = (a > 0 and lv[a - 1] == 2) or (b < 24 and lv[b] == 2)
+        if touch and b - a <= GAP:
+            for h in range(a, b):
+                lv[h] = 2
+    return lv
+
+
+def segments(lv, L):
+    """等級剛好是 L 的連續時段 [(起, 迄)]。"""
     out = []
-    for a, b, lo, hi, _, wx in segs:
-        pct = f'{lo}%' if lo == hi else f'{lo}–{hi}%'
-        out.append(f'{span(a, b)} {pct}' + ('（可能打雷）' if any('雷' in x for x in wx) else ''))
-    return '；'.join(out) + tail, cells
+    for h, x in enumerate(lv):
+        if x == L:
+            if out and out[-1][1] == h:
+                out[-1][1] = h + 1
+            else:
+                out.append([h, h + 1])
+    return [tuple(x) for x in out]
 
 
-def level(yr_mm, pops):
-    """判準（和雨量表一樣）：挪威氣象局日雨量 1 mm 以上帶傘；氣象署 50% 以上帶傘、30–40% 帶折傘；取較重的。"""
-    top = max(pops) if pops else 0
-    if (yr_mm is not None and yr_mm >= 1.0) or top >= 50:
-        return '帶傘'
-    if top >= 30:
-        return '帶折傘'
-    return '不用帶'
+def _cells(lv):
+    """色帶格子：[起, 小時數, 等級]，等級 -1 = 已過或沒有預報。"""
+    out = []
+    for h, x in enumerate(lv):
+        x = -1 if x is None else x
+        if out and out[-1][2] == x:
+            out[-1][1] += 1
+        else:
+            out.append([h, 1, x])
+    return out
 
 
 def days_for(snap):
-    """[{date, label, rel, from_hour, rows: [...], dry: [...]}]。
-    rows 每列 {locs, level, yr_day, yr, cwa, yr_cells, cwa_cells}；建議（advice）由判讀端補。"""
+    """[{date, label, rel, rows: [{locs, level, lines, cells}], dry: [...]}]。
+    level：挪行程／帶傘／帶折傘；lines：[[帶傘, 時段], [帶折傘, 時段]]。"""
     fc = snap.get('forecasts', {})
     yr = fc.get('yr', {})
     daily = yr.get('by_loc', {})
@@ -253,51 +227,42 @@ def days_for(snap):
             rel = '今晚'
         groups, dry = {}, []
         for loc in LOCS:
-            yv = (daily.get(loc) or {}).get(md)
-            rows = cwa.get(loc, [])
-            pops = [r.get('pop') or 0 for r in rows if r['date'] == md]
-            lv = level(yv, pops)
-            # 挪行程：單日 30 mm 以上，或和前後一天合計 30 mm 以上且這天是承載較多的那天
             dl = daily.get(loc) or {}
+            yv = dl.get(md)
+            lv = hour_levels(hourly.get(loc, []), blocks.get(loc, []), yv, cwa.get(loc, []), md,
+                             t0.hour if i == 0 else 0)
+            top = max((x for x in lv if x is not None), default=0)
+            if not top:
+                dry.append(SHORT[loc])
+                continue
+            badge = LV_NAME[top]
+            # 挪行程：單日 30 mm 以上，或和前後一天合計 30 mm 以上且這天是承載較多的那天
             if yv is not None:
                 for nb in (d - dt.timedelta(days=1), d + dt.timedelta(days=1)):
                     ov = dl.get(_md(nb))
-                    if (ov is not None and yv + ov >= 30 and yv >= ov) or yv >= 30:
-                        lv = '挪行程'
-            if lv == '不用帶':
-                dry.append(SHORT[loc])
-                continue
-            yt, yc = yr_day(hourly.get(loc, []), blocks.get(loc, []), md)
-            ct, cc = cwa_day(rows, md)
-            yd = None if yv is None else round(yv, 1)
-            key = (lv, yd, yt, ct, str(yc), str(cc))
-            g = groups.setdefault(key, {'locs': [], 'level': lv, 'yr_day': yd, 'yr': yt, 'cwa': ct,
-                                        'yr_cells': yc, 'cwa_cells': cc})
+                    if yv >= 30 or (ov is not None and yv + ov >= 30 and yv >= ov):
+                        badge = '挪行程'
+            lines = [[LV_NAME[L], '、'.join(span(a, b) for a, b in segments(lv, L))]
+                     for L in (2, 1) if segments(lv, L)]
+            key = (badge, str(lines), str(_cells(lv)))
+            g = groups.setdefault(key, {'locs': [], 'level': badge, 'lines': lines, 'cells': _cells(lv)})
             g['locs'].append(SHORT[loc])
         rows = []
         for g in groups.values():
             g['locs'] = '、'.join(g['locs'])
             rows.append(g)
         out.append({'date': md, 'label': f'{d.month}/{d.day}（{WD[d.weekday()]}）', 'rel': rel,
-                    'from_hour': t0.hour if i == 0 else 0, 'rows': rows, 'dry': dry})
+                    'rows': rows, 'dry': dry})
     return out
-
-
-def strip_advice(days):
-    """比對用：去掉判讀寫的建議，只留程式算的部分。"""
-    return [dict(d, rows=[{k: v for k, v in r.items() if k != 'advice'} for r in d['rows']]) for d in days]
 
 
 def digest_lines(days):
     """給 load.py 摘要用的純文字。"""
     out = []
     for d in days:
-        out.append(f"{d['date']} {d['label']} {d['rel']}（從 {d['from_hour']} 時起）")
+        out.append(f"{d['label']} {d['rel']}")
         for r in d['rows']:
-            yd = '未取得' if r['yr_day'] is None else f"{r['yr_day']:.1f}"
-            out.append(f"  {r['locs']}｜{r['level']}｜挪威氣象局日雨量 {yd}")
-            out.append(f"    挪威氣象局：{r['yr']}")
-            out.append(f"    氣象署：{r['cwa']}")
+            out.append(f"  {r['locs']}｜{r['level']}｜" + '；'.join(f'{a} {b}' for a, b in r['lines']))
         if d['dry']:
             out.append(f"  不用帶：{'、'.join(d['dry'])}")
     return out
