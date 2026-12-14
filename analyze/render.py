@@ -162,7 +162,7 @@ a:hover{border-bottom-color:var(--cyan)}
 .hdesc dd{margin:0;color:var(--dim)}
 .dry{font-size:13.5px;color:var(--dim);margin:2px 0 0;padding:9px 13px;border:1px dashed var(--line);border-radius:9px}
 @media(max-width:560px){.hdesc{grid-template-columns:1fr;gap:2px}.hdesc dd{margin-bottom:6px}
- .strip{grid-template-columns:48px 1fr}}
+ .strip{grid-template-columns:58px 1fr;gap:4px 6px}}
 """
 
 # 逐時色帶的點選說明（手機沒有滑鼠移上去，改成點一下顯示該小時數字）
