@@ -150,7 +150,8 @@ def check():
 
     def date_ok(label, where):
         md, w = label.split()
-        d = dt.date(int(snap['stamp'][:4]), int(md[:2]), int(md[3:]))
+        y = int(snap['stamp'][:4]) + (1 if int(md[:2]) < int(snap['stamp'][5:7]) else 0)   # 跨年：12 月快照的 01/01 屬於明年
+        d = dt.date(y, int(md[:2]), int(md[3:]))
         if wd[d.weekday()] != w:
             errs.append(f'{where} {md} 星期應為「{wd[d.weekday()]}」，寫成「{w}」')
         return md
